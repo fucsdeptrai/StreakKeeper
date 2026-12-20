@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from streakkeeper.core import Store
+from streakkeeper.core import Store, VideoShare
 from streakkeeper.streak_video import first_video_link
 
 
@@ -29,9 +29,9 @@ class StreakVideoTests(TestCase):
 
             self.assertEqual(store.streak_message("owner", "common"), "Tin nhắn dự phòng")
             store.set("streak_video_enabled", "1")
-            self.assertEqual(store.streak_message("owner", "common"), url)
+            self.assertEqual(store.streak_message("owner", "common"), VideoShare(url))
             self.assertEqual(store.streak_message("owner", "custom"), "Tin riêng")
-            self.assertEqual(store.common_streak_message(), url)
+            self.assertEqual(store.common_streak_message(), VideoShare(url))
 
             store.confirm_tiktok_account("different")
             self.assertEqual(store.common_streak_message(), "Tin nhắn dự phòng")

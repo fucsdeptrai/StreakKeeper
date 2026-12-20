@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 import os
@@ -18,6 +19,7 @@ class Status(StrEnum):
     HAS_OUTGOING = "Đã có tin đi"
     UNKNOWN = "Chưa xác minh được"
     SENDER_UNVERIFIED = "Chưa xác minh được người gửi"
+    SHARE_RECIPIENT_UNAVAILABLE = "Chưa tìm được người nhận video"
     LOGIN_REQUIRED = "Cần đăng nhập lại"
     VERIFICATION_REQUIRED = "Cần xác minh bảo mật"
     SENT = "Đã gửi"
@@ -26,8 +28,13 @@ class Status(StrEnum):
     LIMIT = "Đã hết lượt gửi hôm nay"
 
 
+@dataclass(frozen=True)
+class VideoShare:
+    url: str
+
+
 class Sender(Protocol):
-    def send(self, target: str, content: str, day: str) -> bool | Status: ...
+    def send(self, target: str, content: str | VideoShare, day: str) -> bool | Status: ...
 
 
 class Store:
@@ -120,7 +127,7 @@ class Store:
                 (owner, conversation_id, enabled, message.strip()),
             )
 
-    def streak_message(self, owner: str, conversation_id: str, connection=None) -> str | None:
+    def streak_message(self, owner: str, conversation_id: str, connection=None) -> str | VideoShare | None:
         if connection is None:
             with self.connect() as db:
                 return self.streak_message(owner, conversation_id, db)
@@ -131,7 +138,7 @@ class Store:
         ).fetchone()
         return (row[0] or self.common_streak_message(connection, owner=owner)) if row else None
 
-    def common_streak_message(self, connection=None, *, owner=None) -> str:
+    def common_streak_message(self, connection=None, *, owner=None) -> str | VideoShare:
         if connection is None:
             with self.connect() as db:
                 return self.common_streak_message(db, owner=owner)
@@ -140,7 +147,7 @@ class Store:
         if settings.get("streak_video_enabled") == "1" and owner:
             cached = settings.get(f"streak_feed_url/{owner}")
             if cached:
-                return cached
+                return VideoShare(cached)
         return settings.get("streak_content") or "."
 
     def confirmed_streak_chats(self, owner: str, day: str) -> set[str]:

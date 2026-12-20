@@ -6,16 +6,17 @@ import sys
 from threading import Event
 import time
 
-from PySide6.QtCore import QThread, Qt, QTime, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QSize, QThread, Qt, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
-    QProgressBar, QPushButton, QStackedWidget, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTimeEdit,
+    QProgressBar, QPushButton, QStackedWidget, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTimeEdit,
     QVBoxLayout, QWidget,
 )
 
-from .core import DemoMessages, Status, Store, VIETNAM, check
+from .core import DemoMessages, Status, Store, VIETNAM, VideoShare, check
+from .icons import app_icon, navigation_icon
 from .platform_support import default_data_dir, try_lock
 from .streak_browser import (
     HeadlessMessages, PlaywrightError, active_login_pid, chrome_session, close_login_chrome, open_inbox,
@@ -24,6 +25,8 @@ from .streak_browser import (
 from .streak_schedule import next_streak_run, pending_streak_chats
 from .streak_video import read_feed_video
 from .theme import STYLESHEET
+from .updater import UpdateDownload, update_manager
+from .window_reopen import listen_for_reopen, request_reopen
 
 
 LOG_RESULTS = {
@@ -32,8 +35,9 @@ LOG_RESULTS = {
     Status.HAS_OUTGOING: ("Đã có tin đi", "Cuộc trò chuyện đã có tin đi trong ngày.", "blue"),
     Status.UNCONFIRMED: ("Chưa rõ đã gửi", "App chưa xác nhận tin đã tới chat. Lượt sau có thể thử lại.", "amber"),
     Status.UNKNOWN: ("Chưa rõ kết quả", "Chưa đủ thông tin để xác nhận kết quả lần này.", "amber"),
-    Status.SENDER_UNVERIFIED: ("Chưa rõ người gửi", "Chưa xác nhận được tài khoản gửi. Kiểm tra phiên trong Settings.", "red"),
-    Status.LOGIN_REQUIRED: ("Cần đăng nhập lại", "Vào Settings để kết nối lại tài khoản TikTok.", "red"),
+    Status.SENDER_UNVERIFIED: ("Chưa rõ người gửi", "Chưa xác nhận được tài khoản gửi. Kiểm tra phiên trong Cài đặt.", "red"),
+    Status.SHARE_RECIPIENT_UNAVAILABLE: ("Chưa tìm được người nhận", "TikTok chưa hiện chat này trong danh sách chia sẻ video.", "amber"),
+    Status.LOGIN_REQUIRED: ("Cần đăng nhập lại", "Vào Cài đặt để kết nối lại tài khoản TikTok.", "red"),
     Status.VERIFICATION_REQUIRED: ("Cần xác minh", "Mở TikTok và hoàn tất bước xác minh bảo mật.", "red"),
     Status.NO_OUTGOING: ("Chưa có tin đi", "Lượt kiểm tra chưa thấy tin đi trong ngày.", "gray"),
     Status.LIMIT: ("Hết lượt thử", "Đã dùng hết số lượt thử gửi trong ngày.", "gray"),
@@ -64,7 +68,7 @@ class StreakRun(QThread):
     def run(self):
         try:
             if active_login_pid(self.profile) is not None:
-                self.error = "Chrome thiết lập vẫn đang mở. Chọn Kiểm tra đăng nhập trong Settings để tiếp tục."
+                self.error = "Chrome thiết lập vẫn đang mở. Chọn Kiểm tra đăng nhập trong Cài đặt để tiếp tục."
                 return
             with chrome_session(self.profile) as page:
                 open_inbox(page)
@@ -75,10 +79,10 @@ class StreakRun(QThread):
                     self.auth_blocked = True
                     self.error = "TikTok chuyển Chrome headless sang trang đăng nhập. Phiên này chưa dùng được để giữ chuỗi."
                 elif not owner:
-                    self.error = "Chưa đọc được hộp thư ở nền. Kiểm tra phiên TikTok trong Settings."
+                    self.error = "Chưa đọc được hộp thư ở nền. Kiểm tra phiên TikTok trong Cài đặt."
                 elif owner != self.owner:
                     self.auth_blocked = True
-                    self.error = "Tài khoản TikTok trong hồ sơ nền không khớp. Kết nối lại trong Settings."
+                    self.error = "Tài khoản TikTok trong hồ sơ nền không khớp. Kết nối lại trong Cài đặt."
                 else:
                     result = check(self.store, HeadlessMessages(page, owner, self.cancelled), owner=owner,
                                    on_result=self.progress.emit, cancelled=self.cancelled.is_set, only=self.pending)
@@ -126,13 +130,13 @@ class InboxRead(QThread):
     def run(self):
         try:
             if active_login_pid(self.profile) is not None:
-                self.error = "Chrome thiết lập vẫn đang mở. Chọn Kiểm tra đăng nhập trong Settings."
+                self.error = "Chrome thiết lập vẫn đang mở. Chọn Kiểm tra đăng nhập trong Cài đặt."
                 return
             with chrome_session(self.profile) as page:
                 open_inbox(page)
                 result = read_inbox_snapshot(page, self.cancelled, self.target)
                 if self.expected_owner and self.expected_owner != result["owner"]:
-                    self.error = "Tài khoản trong hồ sơ nền đã thay đổi. Bấm Kiểm tra đăng nhập trong Settings để kết nối."
+                    self.error = "Tài khoản trong hồ sơ nền đã thay đổi. Bấm Kiểm tra đăng nhập trong Cài đặt để kết nối."
                 elif not self.cancelled.is_set():
                     self.snapshot = result
         except (OSError, ValueError, PlaywrightError, subprocess.SubprocessError) as exc:
@@ -164,6 +168,7 @@ class Window(QMainWindow):
         self.store = store
         self.data_dir = data_dir
         self.demo = demo
+        self.updater = None if demo else update_manager()
         self.messages = DemoMessages(store) if demo else None
         self.reader = None
         self.streak_run = None
@@ -204,12 +209,15 @@ class Window(QMainWindow):
         rail.setObjectName("rail")
         rail_layout = QHBoxLayout(rail)
         rail_layout.setContentsMargins(18, 9, 18, 9)
-        rail_layout.addWidget(self.label("ϟ  StreakKeeper", "brand"))
+        logo = QLabel()
+        logo.setPixmap(self.windowIcon().pixmap(QSize(28, 28), self.devicePixelRatioF()))
+        rail_layout.addWidget(logo)
+        rail_layout.addWidget(self.label("StreakKeeper", "brand"))
         rail_layout.addStretch()
         self.summary = self.label("", "muted")
         rail_layout.addWidget(self.summary)
         rail_layout.addSpacing(12)
-        rail_layout.addWidget(self.label("MÔ PHỎNG" if self.demo else "TIKTOK · CHẠY NỀN", "badge"))
+        rail_layout.addWidget(self.label("MÔ PHỎNG" if self.demo else "TikTok", "badge"))
         shell.addWidget(rail)
 
         body = QHBoxLayout()
@@ -217,24 +225,25 @@ class Window(QMainWindow):
         shell.addLayout(body, 1)
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(210)
+        sidebar.setFixedWidth(184)
         navigation = QVBoxLayout(sidebar)
         navigation.setContentsMargins(13, 14, 13, 14)
-        navigation.addWidget(self.label("LOCAL DAEMON", "section"))
-        navigation.addSpacing(6)
+        navigation.setSpacing(6)
         self.pages = QStackedWidget()
         group = QButtonGroup(self)
         self.navigation = group
         shortcut_modifier = "⌘" if sys.platform == "darwin" else "Ctrl+"
         for index, (icon, title, builder) in enumerate((
-            ("▦", "Dashboard", self.dashboard_page),
-            ("ϟ", "TikTok", self.tiktok_page),
-            ("♧", "Duolingo", self.duolingo_page),
-            ("▤", "Nhật ký", self.activity_page),
-            ("⚙", "Settings", self.settings_page),
+            ("overview", "Tổng quan", self.dashboard_page),
+            ("music", "TikTok", self.tiktok_page),
+            ("study", "Duolingo", self.duolingo_page),
+            ("history", "Nhật ký", self.activity_page),
+            ("settings", "Cài đặt", self.settings_page),
         )):
             self.pages.addWidget(builder())
-            button = QPushButton(f"{icon}   {title}     {shortcut_modifier}{index + 1}")
+            button = QPushButton(navigation_icon(icon), title)
+            button.setIconSize(QSize(18, 18))
+            button.setToolTip(f"{title} ({shortcut_modifier}{index + 1})")
             button.setAccessibleName(title)
             button.setProperty("nav", True)
             button.setCheckable(True)
@@ -252,10 +261,16 @@ class Window(QMainWindow):
         self.pause_button = QPushButton()
         self.pause_button.clicked.connect(self.toggle_pause)
         row.addWidget(self.pause_button)
-        tray_button = QPushButton("Thu nhỏ" if sys.platform == "win32" else "Tray")
-        tray_button.clicked.connect(self.showMinimized if sys.platform == "win32" else self.close)
-        row.addWidget(tray_button)
         status_layout.addLayout(row)
+        if sys.platform == "win32":
+            self.hide_button = QPushButton("Ẩn")
+            self.hide_button.setToolTip("App vẫn chạy. Bấm biểu tượng StreakKeeper trong khay hệ thống để mở lại.")
+            self.hide_button.clicked.connect(self.hide_to_tray)
+        else:
+            self.hide_button = QPushButton("Chạy nền")
+            self.hide_button.setToolTip("App vẫn chạy. Bấm StreakKeeper trên Dock để mở lại.")
+            self.hide_button.clicked.connect(self.close)
+        status_layout.addWidget(self.hide_button)
         navigation.addWidget(status_box)
         body.addWidget(sidebar)
         body.addWidget(self.pages, 1)
@@ -276,26 +291,20 @@ class Window(QMainWindow):
         layout.setSpacing(8)
         return panel, layout
 
-    def notice(self, title, *lines):
-        panel, layout = self.panel("notice")
-        layout.setSpacing(4)
-        layout.addWidget(self.label(title, "noteTitle"))
-        for line in lines:
-            text = self.label(line, "noteText")
-            text.setWordWrap(True)
-            layout.addWidget(text)
-        return panel
+    def hint(self, text):
+        label = self.label(text, "muted")
+        label.setWordWrap(True)
+        return label
 
-    def page(self, section, title, description):
+    def page(self, title, description):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
         header = QVBoxLayout()
         header.setSpacing(3)
-        header.addWidget(self.label(section, "section"))
         header.addWidget(self.label(title, "title"))
-        header.addWidget(self.label(description, "muted"))
+        header.addWidget(self.hint(description))
         layout.addLayout(header)
         return page, layout
 
@@ -304,7 +313,7 @@ class Window(QMainWindow):
             "Theo dõi lượt kiểm tra và trạng thái TikTok hôm nay." if self.demo
             else "Theo dõi tiến độ gửi trong ngày, tính theo giờ Việt Nam."
         )
-        page, layout = self.page("TỔNG QUAN", "Dashboard", description)
+        page, layout = self.page("Tổng quan", description)
         if not self.demo:
             return self.live_dashboard(page, layout)
         hero, hero_layout = self.panel("hero")
@@ -315,7 +324,7 @@ class Window(QMainWindow):
         intro.addWidget(self.next_run)
         intro.addWidget(self.label("Mỗi giờ · Asia/Ho_Chi_Minh", "muted"))
         row.addLayout(intro, 1)
-        self.check_button = QPushButton("↻  Kiểm tra ngay  ⌘R")
+        self.check_button = QPushButton("Kiểm tra ngay")
         self.check_button.setProperty("primary", True)
         self.check_button.clicked.connect(self.run_check)
         row.addWidget(self.check_button)
@@ -332,7 +341,7 @@ class Window(QMainWindow):
             stats.addWidget(card, 1)
         layout.addLayout(stats)
         overview, details = self.panel()
-        details.addWidget(self.label("ϟ  TikTok · Tiến độ hôm nay", "heading"))
+        details.addWidget(self.label("Tiến độ hôm nay", "heading"))
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         details.addWidget(self.progress)
@@ -351,7 +360,12 @@ class Window(QMainWindow):
         card, overview = self.panel("hero")
         row = QHBoxLayout()
         self.dashboard_account = self.label("", "heading")
+        self.dashboard_account.setWordWrap(True)
         row.addWidget(self.dashboard_account, 1)
+        self.connect_button = QPushButton("Kết nối TikTok")
+        self.connect_button.setProperty("primary", True)
+        self.connect_button.clicked.connect(lambda: self.navigation.button(4).click())
+        row.addWidget(self.connect_button)
         self.check_button = QPushButton("Mở hộp thư")
         self.check_button.clicked.connect(self.check_now)
         row.addWidget(self.check_button)
@@ -413,7 +427,7 @@ class Window(QMainWindow):
     def tiktok_page(self):
         if not self.demo:
             return self.live_tiktok_page()
-        page, layout = self.page("THEO DÕI", "TikTok", "Quản lý cuộc trò chuyện và bật gửi mô phỏng cho từng người.")
+        page, layout = self.page("TikTok", "Quản lý cuộc trò chuyện và bật gửi mô phỏng cho từng người.")
         account, account_layout = self.panel()
         row = QHBoxLayout()
         info = QVBoxLayout()
@@ -445,7 +459,7 @@ class Window(QMainWindow):
         return page
 
     def live_tiktok_page(self):
-        page, layout = self.page("THEO DÕI", "TikTok", "Các cuộc trò chuyện được đọc bằng hồ sơ nền của StreakKeeper.")
+        page, layout = self.page("TikTok", "Chọn Giữ chuỗi cho các cuộc trò chuyện bạn muốn gửi.")
         account, controls = self.panel()
         row = QHBoxLayout()
         self.inbox_status = self.label("Chưa đọc hộp thư", "heading")
@@ -466,18 +480,14 @@ class Window(QMainWindow):
         self.streak_content.editingFinished.connect(self.save_streak_content)
         message_row.addWidget(self.streak_content, 1)
         controls.addLayout(message_row)
-        self.video_enabled = QCheckBox("Tự lấy video từ bảng tin TikTok")
+        self.video_enabled = QCheckBox("Tự chia sẻ video từ bảng tin TikTok")
         self.video_enabled.setChecked(self.store.get("streak_video_enabled") == "1")
         controls.addWidget(self.video_enabled)
         self.video_status = self.label("", "noteText")
         self.video_status.setWordWrap(True)
         controls.addWidget(self.video_status)
         self.video_enabled.toggled.connect(self.save_video_settings)
-        controls.addWidget(self.notice(
-            "Giữ chuỗi và nội dung gửi",
-            "Chọn Giữ chuỗi để thêm chat vào lượt gửi.",
-            "Nhấp đúp ô Tin nhắn riêng để sửa. Để trống để dùng tin nhắn chung.",
-        ))
+        controls.addWidget(self.hint("Nhấp đúp để sửa tin nhắn riêng. Để trống để dùng tin nhắn chung."))
         self.streak_summary = self.label("", "noteText")
         self.streak_summary.hide()
         self.streak_summary.setWordWrap(True)
@@ -519,28 +529,29 @@ class Window(QMainWindow):
     def update_video_content(self):
         enabled = self.store.get("streak_video_enabled") == "1"
         owner = self.store.get("tiktok_headless_owner")
-        cached = self.store.get(f"streak_feed_url/{owner}") if enabled and owner else ""
+        message = self.store.common_streak_message()
+        sharing_video = isinstance(message, VideoShare)
         was_read_only = self.streak_content.isReadOnly()
-        self.streak_content.setReadOnly(bool(cached))
-        if cached or was_read_only or not self.streak_content.hasFocus():
-            self.streak_content.setText(self.store.common_streak_message())
+        self.streak_content.setReadOnly(sharing_video)
+        if sharing_video or was_read_only or not self.streak_content.hasFocus():
+            self.streak_content.setText("Chia sẻ video từ bảng tin" if sharing_video else message)
         self.refresh_streak_tooltips()
         self.video_status.setVisible(enabled)
         if not enabled:
             return
         today = datetime.now(VIETNAM).date().isoformat()
         if not owner:
-            status = "Kết nối TikTok trong Settings để lấy video từ bảng tin."
+            status = "Kết nối TikTok trong Cài đặt để lấy video từ bảng tin."
         elif self.video_refresh is not None and self.video_refresh.owner == owner:
             status = "Đang tìm video trên bảng tin Dành cho bạn…"
         elif self.store.get(f"streak_feed_updated/{owner}") == today:
-            status = "Đã lấy link video hôm nay."
-        elif cached:
-            status = "Đang dùng lại link video đã lưu."
+            status = "Đã chọn video để chia sẻ hôm nay."
+        elif sharing_video:
+            status = "Đang dùng lại video đã lưu."
         elif self.store.get(f"streak_feed_checked/{owner}") == today:
             status = "Chưa lấy được video. Đang dùng tin nhắn chung bạn đã nhập."
         else:
-            status = "App lấy link video đầu tiên trong bảng tin Dành cho bạn mỗi ngày."
+            status = "App chia sẻ video đầu tiên trong bảng tin Dành cho bạn mỗi ngày."
         self.video_status.setText(status)
 
     def maybe_refresh_video(self, now):
@@ -605,6 +616,8 @@ class Window(QMainWindow):
         owner = self.store.get("tiktok_headless_owner")
         conversation_id = self.live_table.item(row, 0).data(Qt.ItemDataRole.UserRole)
         message = self.store.streak_message(owner, conversation_id)
+        if isinstance(message, VideoShare):
+            message = "Chia sẻ video từ bảng tin"
         self.live_table.item(row, 2).setToolTip(
             f"Tin nhắn sẽ dùng: {message}" if message is not None else "Chat chưa được chọn giữ chuỗi."
         )
@@ -632,7 +645,7 @@ class Window(QMainWindow):
             return
         owner = self.store.get("tiktok_headless_owner")
         if not owner or not (self.streak_profile / "Local State").is_file():
-            self.set_streak_summary("Vào Settings để kết nối TikTok trước.")
+            self.set_streak_summary("Vào Cài đặt để kết nối TikTok trước.")
             return
         self.save_streak_content()
         if not any(enabled for enabled, _ in self.store.streak_chats(owner).values()):
@@ -765,10 +778,13 @@ class Window(QMainWindow):
         sent = selected & sent
         for label, count in zip(self.live_metrics, (len(selected), len(sent), len(selected) - len(sent))):
             label.setText(str(count))
+        self.connect_button.setVisible(not owner)
+        self.check_button.setVisible(bool(owner))
+        self.dashboard_streak_button.setVisible(bool(owner))
         self.dashboard_account.setText(f"TikTok · @{owner}" if owner else "Chưa kết nối TikTok")
 
     def duolingo_page(self):
-        page, layout = self.page("NỀN TẢNG", "Duolingo", "Theo dõi chuỗi học và tiến độ.")
+        page, layout = self.page("Duolingo", "Theo dõi chuỗi học và tiến độ.")
         card, content = self.panel()
         content.addWidget(self.label("Chưa tích hợp Duolingo", "heading"))
         content.addWidget(self.label("Bản hiện tại hỗ trợ TikTok.", "muted"))
@@ -777,7 +793,7 @@ class Window(QMainWindow):
         return page
 
     def activity_page(self):
-        page, layout = self.page("TIKTOK", "Nhật ký", "Kết quả từng lượt giữ chuỗi · Giờ Việt Nam.")
+        page, layout = self.page("Nhật ký", "Kết quả từng lượt giữ chuỗi · Giờ Việt Nam.")
         card, content = self.panel()
         if not self.demo:
             self.log_run_status = self.label("", "noteText")
@@ -810,17 +826,15 @@ class Window(QMainWindow):
 
     def settings_page(self):
         description = "Tùy chỉnh nội dung mô phỏng và lịch chạy." if self.demo else "Kết nối TikTok và đặt lịch gửi."
-        page, layout = self.page("CẤU HÌNH", "Settings", description)
+        page, layout = self.page("Cài đặt", description)
         config, config_layout = self.panel()
         if not self.demo:
             config_layout.addWidget(self.label("TikTok Web", "heading"))
-            config_layout.addWidget(self.notice(
-                "Kết nối lần đầu",
-                "1. Đăng nhập TikTok trong cửa sổ thiết lập.",
-                "2. Khi hộp thư mở được, quay lại và bấm Kiểm tra đăng nhập.",
-                "Đọc hộp thư và giữ chuỗi chạy ở nền sau khi kết nối.",
+            config_layout.addWidget(self.hint(
+                "Đăng nhập TikTok trong cửa sổ mới. Khi thấy hộp thư, quay lại đây và bấm Kiểm tra đăng nhập."
             ))
-            self.streak_login_button = QPushButton("Đăng nhập TikTok cho chế độ nền")
+            self.streak_login_button = QPushButton("Đăng nhập TikTok")
+            self.streak_login_button.setProperty("primary", True)
             self.streak_login_button.clicked.connect(self.start_streak_login)
             self.streak_verify_button = QPushButton("Kiểm tra đăng nhập")
             self.streak_verify_button.clicked.connect(self.verify_streak_login)
@@ -838,6 +852,14 @@ class Window(QMainWindow):
             config_layout.addWidget(self.streak_login_status)
             layout.addWidget(config)
             layout.addWidget(self.auto_schedule_panel())
+            if self.updater is not None:
+                updates, update_layout = self.panel()
+                self.update_button = QPushButton("Cập nhật StreakKeeper")
+                self.update_button.clicked.connect(self.download_update)
+                update_layout.addWidget(self.update_button, alignment=Qt.AlignmentFlag.AlignLeft)
+                self.update_status = self.hint(f"Phiên bản {self.updater.get_current_version()}")
+                update_layout.addWidget(self.update_status)
+                layout.addWidget(updates)
             layout.addStretch()
             return page
         config_layout.addWidget(self.label("TikTok · Mô phỏng", "heading"))
@@ -864,10 +886,36 @@ class Window(QMainWindow):
         schedule, schedule_layout = self.panel()
         schedule_layout.addWidget(self.label("Lịch chạy và múi giờ", "heading"))
         schedule_layout.addWidget(self.label("Kiểm tra mỗi giờ · Asia/Ho_Chi_Minh (UTC+07:00)", "muted"))
-        schedule_layout.addWidget(self.label("App chạy nền khi đóng cửa sổ nếu có biểu tượng thanh menu.", "muted"))
+        schedule_layout.addWidget(self.label("Bấm Ẩn để chạy nền." if sys.platform == "win32" else "Bấm Chạy nền để ẩn cửa sổ.", "muted"))
         layout.addWidget(schedule)
         layout.addStretch()
         return page
+
+    def download_update(self):
+        self.update_button.setEnabled(False)
+        self.update_status.setText("Đang kiểm tra và tải bản cập nhật…")
+        worker = UpdateDownload(self.updater, self)
+        QApplication.instance().aboutToQuit.connect(worker.wait)
+        worker.finished.connect(self.finish_update_download)
+        worker.start()
+
+    def finish_update_download(self):
+        worker = self.sender()
+        worker.deleteLater()
+        self.update_button.setEnabled(True)
+        if worker.failed:
+            self.update_status.setText("Không tải được bản cập nhật. Vui lòng thử lại.")
+        elif worker.update is None:
+            self.update_status.setText("Bạn đang dùng phiên bản mới nhất.")
+        elif self.browser_busy():
+            self.update_status.setText("Đã tải bản mới. Chờ tác vụ TikTok hoàn tất rồi bấm cập nhật lại.")
+        else:
+            try:
+                self.updater.wait_exit_then_apply_updates(worker.update, restart_args=sys.argv[1:])
+            except (RuntimeError, OSError):
+                self.update_status.setText("Không thể cài bản cập nhật. Vui lòng thử lại.")
+                return
+            QApplication.instance().exit(0)
 
     def auto_schedule_panel(self):
         panel, layout = self.panel()
@@ -890,10 +938,9 @@ class Window(QMainWindow):
         for widget in (self.auto_enabled, self.auto_use_start_time):
             widget.toggled.connect(self.save_auto_schedule)
         self.auto_start_time.timeChanged.connect(self.save_auto_schedule)
-        layout.addWidget(self.notice(
-            "Cách chạy",
-            "Mặc định gửi ngay khi có chat cần gửi. Có thể đặt giờ bắt đầu theo giờ Việt Nam.",
-            "App thử lại sau mỗi 15 phút cho các chat còn thiếu rồi dừng khi gửi đủ.",
+        layout.addWidget(self.hint(
+            "Mặc định gửi ngay khi có chat cần gửi. Nếu đặt giờ, app dùng giờ Việt Nam. "
+            "Các chat còn thiếu được thử lại sau mỗi 15 phút."
         ))
         self.settings_auto_status = self.label("", "noteText")
         self.settings_auto_status.setWordWrap(True)
@@ -960,7 +1007,8 @@ class Window(QMainWindow):
             self.maybe_run_auto()
 
     def setup_tray(self):
-        self.tray = QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon), self)
+        self.tray = QSystemTrayIcon(self.windowIcon(), self)
+        self.tray.setToolTip("StreakKeeper")
         menu = QMenu(self)
         menu.addAction("Mở StreakKeeper", self.show_window)
         menu.addAction("Kiểm tra ngay", self.check_now)
@@ -980,6 +1028,9 @@ class Window(QMainWindow):
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
         if sys.platform == "darwin":
+            self.hide_button.setEnabled(self.tray.isVisible())
+            if not self.tray.isVisible():
+                self.hide_button.setToolTip("Chạy nền cần biểu tượng StreakKeeper trên thanh menu.")
             app.applicationStateChanged.connect(self.restore_window_on_activation)
         elif sys.platform == "win32":
             self.tray.activated.connect(self.restore_window_from_tray)
@@ -991,6 +1042,12 @@ class Window(QMainWindow):
     def restore_window_from_tray(self, reason):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self.show_window()
+
+    def hide_to_tray(self):
+        if self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable():
+            self.hide()
+        else:
+            self.showMinimized()
 
     def show_window(self):
         if self.isMinimized():
@@ -1212,7 +1269,7 @@ class Window(QMainWindow):
         if self.browser_busy():
             return
         if not (self.streak_profile / "Local State").is_file():
-            self.complete_read("Vào Settings để đăng nhập TikTok cho hồ sơ nền.")
+            self.complete_read("Đăng nhập trong Cài đặt, sau đó mở hộp thư để chọn cuộc trò chuyện.")
             return
         worker = InboxRead(self.streak_profile, self.store.get("tiktok_headless_owner"), target, self)
         self.reader = worker
@@ -1271,15 +1328,22 @@ def main():
     args = parser.parse_args()
     data_dir = args.data_dir.expanduser().resolve()
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock_name = "demo.lock" if args.demo else "app.lock"
-    with (data_dir / lock_name).open("a+b") as lock:
+    lock_path = data_dir / ("demo.lock" if args.demo else "app.lock")
+    with lock_path.open("a+b") as lock:
         if not try_lock(lock):
+            if sys.platform == "win32":
+                app = QCoreApplication(sys.argv[:1])
+                if request_reopen(lock_path):
+                    return 0
             print("StreakKeeper đang chạy với thư mục dữ liệu này.", file=sys.stderr)
             return 1
         app = QApplication(sys.argv[:1])
         app.setApplicationName("StreakKeeper")
+        app.setWindowIcon(app_icon())
         database = "demo.sqlite3" if args.demo else "app.sqlite3"
         window = Window(Store(data_dir / database), data_dir, demo=args.demo)
+        if sys.platform == "win32":
+            listen_for_reopen(lock_path, window)
         window.show()
         return app.exec()
 

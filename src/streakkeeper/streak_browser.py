@@ -3,15 +3,16 @@ from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from threading import Event
 import time as clock
 from uuid import uuid4
 
-from playwright.sync_api import Error as PlaywrightError, sync_playwright
+from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout, sync_playwright
 
-from .core import Status, VIETNAM
+from .core import Status, VIETNAM, VideoShare
 from .platform_support import try_lock
 from .tiktok import SNAPSHOT, TIKTOK_INBOX, TIKTOK_OWNER_JS
 
@@ -273,7 +274,7 @@ def read_inbox_snapshot(page, cancelled: Event, target: str = "") -> dict:
     selected = False
     while not cancelled.is_set() and clock.monotonic() < deadline:
         if login_required(page):
-            raise ValueError("TikTok yêu cầu đăng nhập cho hồ sơ nền. Mở Settings để kiểm tra phiên.")
+            raise ValueError("TikTok yêu cầu đăng nhập cho hồ sơ nền. Mở Cài đặt để kiểm tra phiên.")
         result = json.loads(page.evaluate(SNAPSHOT))
         if result.get("owner"):
             latest = result
@@ -293,7 +294,7 @@ def read_inbox_snapshot(page, cancelled: Event, target: str = "") -> dict:
             previous_count = len(conversations)
         cancelled.wait(0.35)
     if not latest:
-        raise ValueError("Không đọc được hộp thư trong Chrome headless. Kiểm tra phiên trong Settings.")
+        raise ValueError("Không đọc được hộp thư trong Chrome headless. Kiểm tra phiên trong Cài đặt.")
     if target and (latest.get("selectedId") != target or not latest.get("current")):
         raise ValueError("Chưa đọc được cuộc trò chuyện đã chọn. Mở hộp thư rồi thử lại.")
     return latest
@@ -305,13 +306,105 @@ class HeadlessMessages:
         self.owner = owner
         self.cancelled = cancelled
 
-    def send(self, target: str, content: str, day: str) -> bool | Status:
+    def send(self, target: str, content: str | VideoShare, day: str) -> bool | Status:
+        if isinstance(content, VideoShare):
+            return self.share_video(target, content.url, day)
+        if not self.page.url.startswith(TIKTOK_INBOX) and not login_required(self.page):
+            open_inbox(self.page)
         result = self.run(target, day, content)
         if result.get("error") == "login_required":
             return Status.LOGIN_REQUIRED
         if result.get("status") == "sender_unverified":
             return Status.SENDER_UNVERIFIED
         return result.get("status") == "sent"
+
+    def share_video(self, target: str, url: str, day: str) -> bool | Status:
+        if not re.fullmatch(r"https://www\.tiktok\.com/@[A-Za-z0-9_.-]+/video/[0-9]+", url):
+            return Status.UNCONFIRMED
+        try:
+            if not self.page.url.startswith(TIKTOK_INBOX):
+                open_inbox(self.page)
+            snapshot = read_inbox_snapshot(self.page, self.cancelled, target)
+            if self.cancelled.is_set():
+                return Status.UNCONFIRMED
+            if snapshot["owner"] != self.owner:
+                return Status.SENDER_UNVERIFIED
+            handle = (snapshot["current"].get("handle") or "").strip().removeprefix("@")
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", handle):
+                return Status.SHARE_RECIPIENT_UNAVAILABLE
+            previous = self.outgoing_video_count(target)
+            if previous is None:
+                return Status.UNCONFIRMED
+
+            if self.cancelled.is_set():
+                return Status.UNCONFIRMED
+            self.page.goto(url, wait_until="domcontentloaded", timeout=12000)
+            if login_required(self.page):
+                return Status.LOGIN_REQUIRED
+            if self.page.url.split("?", 1)[0].rstrip("/") != url:
+                return Status.UNCONFIRMED
+            self.page.locator('[data-e2e="nav-profile"]').wait_for(state="attached", timeout=5000)
+            if self.page.evaluate(TIKTOK_OWNER_JS) != self.owner:
+                return Status.SENDER_UNVERIFIED
+            share = self.page.locator('[data-e2e="share-icon"]:visible')
+            share.first.wait_for(timeout=5000)
+            if share.count() != 1 or self.cancelled.is_set():
+                return Status.UNCONFIRMED
+            share.click(timeout=2500)
+            panel = self.page.locator('[data-e2e="share-group"]:visible')
+            panel.first.wait_for(timeout=2500)
+            recipient = panel.locator(f'[data-e2e="share-{handle}" i]:visible')
+            if recipient.count() != 1:
+                return Status.SHARE_RECIPIENT_UNAVAILABLE
+            if not self.can_share_today(day):
+                return Status.UNCONFIRMED
+            recipient.click(timeout=2500)
+
+            # Some layouts show a second step. Submit only a dialog that identifies the same account.
+            dialog = self.page.get_by_role("dialog").filter(
+                has=self.page.get_by_text(re.compile(rf"^@{re.escape(handle)}$", re.I))
+            )
+            confirm = dialog.get_by_role("button", name=re.compile(r"^(gửi|send)$", re.I))
+            if not self.cancelled.is_set():
+                try:
+                    confirm.first.wait_for(timeout=1200)
+                except PlaywrightTimeout:
+                    pass
+                else:
+                    if confirm.count() == 1 and self.can_share_today(day):
+                        confirm.click(timeout=2500)
+            if self.cancelled.wait(0.7):
+                return Status.UNCONFIRMED
+            open_inbox(self.page)
+            if read_inbox_snapshot(self.page, self.cancelled, target)["owner"] != self.owner:
+                return Status.SENDER_UNVERIFIED
+            current = self.outgoing_video_count(target)
+            return not self.cancelled.is_set() and current is not None and current > previous
+        except (PlaywrightError, ValueError):
+            return Status.LOGIN_REQUIRED if login_required(self.page) else Status.UNCONFIRMED
+
+    def can_share_today(self, day):
+        return not self.cancelled.is_set() and datetime.now(VIETNAM).date().isoformat() == day
+
+    def outgoing_video_count(self, target):
+        return self.page.evaluate(
+            r"""({target, owner}) => {
+                if (location.origin !== 'https://www.tiktok.com' ||
+                    !/^\/messages(?:\/|$)/.test(location.pathname)) return null;
+                const selected = document.querySelectorAll('[data-e2e="dm-new-conversation-item"][aria-selected="true"]');
+                if (selected.length !== 1 || selected[0].getAttribute('data-conv-id') !== target) return null;
+                const list = document.querySelector('[data-e2e="dm-new-chatbox"] [data-e2e="dm-new-message-list"]');
+                if (!list) return null;
+                return [...list.querySelectorAll('[data-e2e="dm-new-chat-item"]')].filter(row => {
+                    if (!row.querySelector('[data-e2e="dm-new-shared-video"]')) return false;
+                    const href = row.querySelector('[data-e2e="chat-avatar"]')?.closest('a')?.href;
+                    if (!href) return false;
+                    const author = new URL(href);
+                    return author.origin === location.origin &&
+                        author.pathname.match(/^\/@([^/]+)\/?$/)?.[1].toLowerCase() === owner;
+                }).length;
+            }""", {"target": target, "owner": self.owner},
+        )
 
     def run(self, target: str, day: str, content: str) -> dict:
         start = datetime.combine(date.fromisoformat(day), time(), VIETNAM)

@@ -6,36 +6,34 @@ StreakKeeper là ứng dụng desktop cho Windows và macOS để theo dõi stre
 
 App dùng Google Chrome đã cài trên máy. Gói tải đã kèm Python và các thư viện.
 
-### Windows x64
+**[Tải StreakKeeper 0.1.5 (bản thử)](https://github.com/fucsdeptrai/StreakKeeper/releases/tag/v0.1.5)**
 
-**[Tải StreakKeeper 0.1.4 cho Windows x64](https://github.com/fucsdeptrai/StreakKeeper/releases/download/v0.1.4/StreakKeeper-0.1.4-windows-x64.zip)** · [SHA-256](https://github.com/fucsdeptrai/StreakKeeper/releases/download/v0.1.4/StreakKeeper-0.1.4-windows-x64.zip.sha256)
+- **Windows x64** — Chạy `Setup.exe` của bản Windows hoặc giải nén toàn bộ ZIP portable. Bấm **Ẩn** để tiếp tục chạy trong khay hệ thống. Chọn **Thoát** để dừng app. Bản thử chưa có chữ ký phát hành.
+- **Mac Apple Silicon** — Giải nén ZIP portable rồi kéo `StreakKeeper.app` vào **Applications**. Bản thử chưa được Apple notarize. [Hướng dẫn của Apple](https://support.apple.com/en-us/102445)
 
-Giải nén toàn bộ ZIP và mở **StreakKeeper.exe** trong thư mục vừa giải nén. Bấm **Thu nhỏ** để app tiếp tục chạy và mở lại từ thanh tác vụ. Bấm **X** hoặc chọn **StreakKeeper → Thoát** để dừng app. Bản thử chưa có chữ ký số.
+### Cập nhật
 
-### Mac Apple Silicon
+Từ bản đóng gói Velopack, vào **Cài đặt → Cập nhật StreakKeeper**. App tải phiên bản mới từ GitHub Releases và mở lại sau khi cài. Nếu đang chạy tác vụ TikTok, hãy đợi tác vụ xong rồi bấm cập nhật lại.
 
-**[Tải StreakKeeper 0.1.4 cho Mac Apple Silicon](https://github.com/fucsdeptrai/StreakKeeper/releases/download/v0.1.4/StreakKeeper-0.1.4-macos-arm64.dmg)** · [SHA-256](https://github.com/fucsdeptrai/StreakKeeper/releases/download/v0.1.4/StreakKeeper-0.1.4-macos-arm64.dmg.sha256)
-
-Bản Mac đã được thử trên macOS 26.5.
-
-1. Mở DMG, kéo **StreakKeeper** vào **Applications**, rồi mở app từ đó.
-2. Bản thử chưa được Apple notarize. Nếu macOS báo không xác minh được nhà phát triển, bạn có thể cho phép mở riêng app này trong **System Settings → Privacy & Security → Open Anyway** sau khi thử mở lần đầu. Chỉ chọn mục này nếu bạn tin cậy nguồn tải. [Hướng dẫn của Apple](https://support.apple.com/en-us/102445)
+Người dùng bản 0.1.4 trở về trước cần thoát app và cài bản Velopack đầu tiên từ [GitHub Releases](https://github.com/fucsdeptrai/StreakKeeper/releases). Bản mới tiếp tục dùng thư mục dữ liệu hiện có.
 
 ## Kết nối và giữ chuỗi TikTok
 
-Lần đầu, vào **Settings → Đăng nhập TikTok cho chế độ nền** và đăng nhập tài khoản TikTok bạn muốn dùng. Khi hộp thư mở được, bấm **Kiểm tra đăng nhập** trong StreakKeeper. App đóng cửa sổ thiết lập rồi xác nhận phiên bằng Chrome headless. Sau đó mới mở hộp thư và chọn chat giữ chuỗi. Phiên được Chrome giữ trong `headless-chrome` thuộc thư mục dữ liệu của StreakKeeper. Các lựa chọn giữ chuỗi được lưu theo tài khoản đã xác nhận.
+Lần đầu, vào **Cài đặt → Đăng nhập TikTok** và đăng nhập tài khoản TikTok bạn muốn dùng. Khi hộp thư mở được, bấm **Kiểm tra đăng nhập** trong StreakKeeper. App đóng cửa sổ thiết lập rồi xác nhận phiên bằng Chrome headless. Sau đó mới mở hộp thư và chọn chat giữ chuỗi. Phiên được Chrome giữ trong `headless-chrome` thuộc thư mục dữ liệu của StreakKeeper. Các lựa chọn giữ chuỗi được lưu theo tài khoản đã xác nhận.
 
-Bấm **Mở hộp thư** để đọc danh sách ở nền. Nhấp đúp vào tên chat để xem số tin và mốc giờ trên Dashboard. Bạn có thể chọn **Giữ chuỗi**, đặt **Tin nhắn chung** hoặc sửa **Tin nhắn riêng**. Chỉ chat đã chọn đủ điều kiện gửi.
+Bấm **Mở hộp thư** để đọc danh sách ở nền. Nhấp đúp vào tên chat để xem số tin và mốc giờ trên Tổng quan. Bạn có thể chọn **Giữ chuỗi**, đặt **Tin nhắn chung** hoặc sửa **Tin nhắn riêng**. Chỉ chat đã chọn đủ điều kiện gửi.
 
 Bấm **Chạy giữ chuỗi** để gửi cho các chat đã chọn nếu app chưa ghi nhận gửi thành công hôm nay, tính theo giờ Việt Nam. Tin bạn gửi thủ công không chặn lượt gửi. Nếu kết quả chưa rõ, lần bấm tiếp theo có thể thử lại. Cả đọc hộp thư và chạy giữ chuỗi dùng cùng hồ sơ riêng ở chế độ headless. Xem kết quả trong **Nhật ký**.
 
-Trong **Settings → Lịch gửi tự động**, bật tự động giữ chuỗi nếu bạn muốn app gửi khi đang chạy. Mặc định, lượt đầu bắt đầu khi có chat cần gửi. Có thể đặt giờ bắt đầu mỗi ngày theo giờ Việt Nam. Các lượt sau cách 15 phút và chỉ xử lý chat còn thiếu. Khi gửi đủ, app chờ ngày mới hoặc một chat mới được chọn. Lịch vẫn chạy khi thu cửa sổ xuống. Nút **Tạm dừng** dừng lượt tự động.
+Trong **Cài đặt → Lịch gửi tự động**, bật tự động giữ chuỗi nếu bạn muốn app gửi khi đang chạy. Mặc định, lượt đầu bắt đầu khi có chat cần gửi. Có thể đặt giờ bắt đầu mỗi ngày theo giờ Việt Nam. Các lượt sau cách 15 phút và chỉ xử lý chat còn thiếu. Khi gửi đủ, app chờ ngày mới hoặc một chat mới được chọn. Lịch vẫn chạy khi thu cửa sổ xuống. Nút **Tạm dừng** dừng lượt tự động.
 
-Trong **TikTok**, bật **Tự lấy video từ bảng tin TikTok**. App kiểm tra bảng tin **Dành cho bạn** của hồ sơ đang kết nối một lần mỗi ngày theo giờ Việt Nam và điền link video đầu tiên vào **Tin nhắn chung**. Nếu không đọc được bảng tin, app dùng link đã lưu của tài khoản đó. Nếu chưa lưu link nào, app dùng nội dung chung đã nhập. Nội dung riêng của từng chat vẫn được ưu tiên.
+Trong **TikTok**, bật **Tự chia sẻ video từ bảng tin TikTok** để gửi video đầu tiên trên bảng tin **Dành cho bạn** dưới dạng thẻ video. App kiểm tra mỗi ngày theo giờ Việt Nam và dùng lại video đã lưu nếu không đọc được bảng tin. Nếu chưa có video, app dùng tin nhắn chung đã nhập. Tin nhắn riêng của từng chat vẫn được ưu tiên. Nếu TikTok chưa hiện người nhận trong menu chia sẻ, app ghi kết quả vào **Nhật ký**.
 
 ## Phát triển
 
 Chạy bản dev từ mã nguồn bằng `uv run streakkeeper`.
+
+Trên Windows, bấm **Ẩn** để đưa cửa sổ xuống khay hệ thống trong khi app tiếp tục chạy. Để mở lại, bấm biểu tượng StreakKeeper trong khay, chọn **Mở StreakKeeper** hoặc mở lại `StreakKeeper.exe`. Nếu khay không khả dụng, cửa sổ sẽ thu nhỏ xuống thanh tác vụ. Trên macOS, bấm **Chạy nền** rồi dùng biểu tượng StreakKeeper trên Dock để mở lại.
 
 Chạy bản mô phỏng bằng lệnh sau.
 
@@ -46,6 +44,12 @@ uv run streakkeeper --demo
 Thêm một cuộc trò chuyện mô phỏng, đánh dấu **Bật gửi**, rồi chọn **Kiểm tra ngay**. Với trạng thái **Chưa có tin đi**, lần kiểm tra đầu ghi **Đã gửi** với nội dung mặc định `.`. Lần kiểm tra tiếp theo trong cùng ngày ghi **Đã có tin đi**. Bạn có thể đổi trạng thái mô phỏng hoặc bật **Mô phỏng kết quả gửi chưa rõ** để thử các nhánh khác.
 
 Dữ liệu mặc định nằm trong `%LOCALAPPDATA%\StreakKeeper` trên Windows và `~/Library/Application Support/StreakKeeper` trên macOS. Có thể dùng `--data-dir` để chạy với thư mục dữ liệu riêng.
+
+### Đóng gói và phát hành
+
+Chạy **Build Windows (Velopack)** và **Build macOS (Velopack)** trong GitHub Actions trên cùng một commit. Hai workflow lấy phiên bản từ `pyproject.toml` và tạo artifact để thử nghiệm. Windows có trình cài đặt `Setup.exe` và ZIP portable. macOS có PKG và ZIP chứa ứng dụng. Các artifact CI hiện chưa có chữ ký phát hành.
+
+Khi phát hành, ký các gói Windows và ký, notarize gói macOS trong bước `vpk pack`. Tải trình cài đặt, hai tệp `releases.win-x64.json` và `releases.osx-arm64.json` cùng các gói `*-full.nupkg` tương ứng lên **cùng một GitHub Release** có tag khớp phiên bản trong `pyproject.toml`. Đưa đủ tệp lên bản nháp trước khi công bố. [Ký gói Velopack](https://docs.velopack.io/packaging/signing)
 
 Chạy bộ kiểm thử với Python 3.11 trở lên. Các bài test dùng dữ liệu giả.
 

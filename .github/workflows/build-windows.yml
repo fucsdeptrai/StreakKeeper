@@ -1,4 +1,4 @@
-name: Build Windows
+name: Build Windows (Velopack)
 
 on:
   workflow_dispatch:
@@ -19,32 +19,37 @@ jobs:
       - name: Run tests on Windows
         run: uv run --locked --python 3.11 python -m unittest discover -s tests -v
 
+      - name: Render the Windows executable icon
+        run: |
+          uv run --locked --python 3.11 python -c "from PySide6.QtGui import QGuiApplication; from streakkeeper.icons import app_icon; app = QGuiApplication([]); raise SystemExit(int(not app_icon().pixmap(256).save('StreakKeeper.ico')))"
+
       - name: Build the portable app
         run: >-
           uv run --locked --python 3.11 --with pyinstaller==6.22.3 pyinstaller
-          --onedir --windowed --name StreakKeeper --paths src src/streakkeeper/__main__.py
+          --onedir --windowed --icon StreakKeeper.ico --name StreakKeeper --paths src src/streakkeeper/__main__.py
 
-      - name: Create ZIP and checksum
+      - name: Package with Velopack
         run: |
+          dotnet tool install vpk --version 1.2.0 --tool-path ./.vpk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = uv run --locked --python 3.11 python -c "from importlib.metadata import version; print(version('streakkeeper'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $zip = "StreakKeeper-$version-windows-x64.zip"
-          Compress-Archive -Path dist/StreakKeeper -DestinationPath "dist/$zip"
-          $hash = (Get-FileHash -Algorithm SHA256 "dist/$zip").Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText((Join-Path $PWD "dist/$zip.sha256"), "$hash  $zip`n")
+          ./.vpk/vpk.exe pack --packId StreakKeeper --packVersion $version --packDir dist/StreakKeeper --mainExe StreakKeeper.exe --icon StreakKeeper.ico --runtime win-x64 --channel win-x64 --outputDir dist/releases
 
-      - name: Smoke test the extracted app and Chrome profile
+      - name: Smoke test the Velopack portable app and Chrome profile
         run: |
-          $archive = Get-ChildItem dist/StreakKeeper-*-windows-x64.zip
+          $archive = Get-ChildItem dist/releases/*Portable.zip
           $unpacked = Join-Path $env:RUNNER_TEMP 'StreakKeeper Windows'
           Expand-Archive -LiteralPath $archive.FullName -DestinationPath $unpacked
-          uv run --locked --python 3.11 python tests/windows_smoke.py (Join-Path $unpacked 'StreakKeeper/StreakKeeper.exe')
+          $app = Get-ChildItem $unpacked -Recurse -Filter StreakKeeper.exe |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName '_internal') } |
+            Select-Object -First 1
+          if (-not $app) { throw 'Could not find the packaged app executable' }
+          uv run --locked --python 3.11 python tests/windows_smoke.py $app.FullName
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: streakkeeper-windows-x64
-          path: |
-            dist/StreakKeeper-*-windows-x64.zip
-            dist/StreakKeeper-*-windows-x64.zip.sha256
+          path: dist/releases/
           if-no-files-found: error
           compression-level: 0

@@ -8,13 +8,15 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from unittest.mock import patch
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QPushButton, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from streakkeeper.app import Window
 from streakkeeper.core import Store
 from streakkeeper.streak_browser import active_login_pid, chrome_session
+from streakkeeper.window_reopen import listen_for_reopen
 
 
 def check_chrome(profile: Path):
@@ -59,7 +61,7 @@ def check_executable(executable: Path, data_dir: Path):
             raise RuntimeError(f"Packaged app did not start (exit {process.poll()})")
 
         duplicate = subprocess.run(args, cwd=data_dir.parent, env=env, timeout=10)
-        assert duplicate.returncode == 1 and process.poll() is None, "The app accepted a duplicate instance"
+        assert duplicate.returncode == 0 and process.poll() is None, "Relaunch did not reach the original app"
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
@@ -84,15 +86,16 @@ def check_executable(executable: Path, data_dir: Path):
             process.wait(timeout=10)
 
 
-def check_window_restore(data_dir: Path):
+@patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True)
+def check_window_restore(data_dir: Path, _tray_available):
     app = QApplication(["streakkeeper-window-smoke"])
     window = Window(Store(data_dir / "demo.sqlite3"), data_dir, demo=True)
     window.show()
     app.processEvents()
-    minimize = next(button for button in window.findChildren(QPushButton) if button.text() == "Thu nhỏ")
+    assert window.hide_button.text() == "Ẩn"
 
     window.tray.hide()
-    minimize.click()
+    window.hide_button.click()
     app.processEvents()
     assert window.isVisible() and window.isMinimized(), "Minimizing with no tray icon removed the window"
 
@@ -106,13 +109,40 @@ def check_window_restore(data_dir: Path):
     app.processEvents()
     assert window.isVisible() and not window.isMinimized(), "Windows failed to restore the window"
 
+    lock_path = data_dir / "demo.lock"
+    server = listen_for_reopen(lock_path, window)
+    assert server.isListening(), server.errorString()
     window.tray.show()
-    minimize.click()
-    assert window.isVisible() and window.isMinimized(), "Minimizing with a tray icon removed the window"
+    window.hide_button.click()
+    app.processEvents()
+    assert window.isHidden() and not window.isMinimized() and window.tray.isVisible()
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    assert not user32.IsWindowVisible(int(window.winId())), "Windows still reports the hidden window as visible"
+    command = "import sys; from pathlib import Path; from PySide6.QtCore import QCoreApplication; "
+    command += "from streakkeeper.window_reopen import request_reopen; app = QCoreApplication([]); "
+    command += "sys.exit(0 if request_reopen(Path(sys.argv[1])) else 1)"
+    with subprocess.Popen([sys.executable, "-c", command, str(lock_path)]) as launcher:
+        deadline = time.monotonic() + 5
+        while launcher.poll() is None and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.02)
+        if launcher.poll() is None:
+            launcher.kill()
+        assert launcher.wait() == 0 and window.isVisible(), "A hidden window failed to reopen"
+
+    window.hide_button.click()
+    assert window.isHidden(), "Clicking Hide did not hide the window"
     window.tray.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
     assert window.isVisible() and not window.isMinimized(), "The tray icon failed to restore the window"
 
-    quit_action = next(action for action in window.tray.contextMenu().actions() if action.text() == "Thoát")
+    tray_actions = {action.text(): action for action in window.tray.contextMenu().actions()}
+    window.hide_button.click()
+    tray_actions["Mở StreakKeeper"].trigger()
+    assert window.isVisible() and not window.isMinimized(), "The tray menu failed to restore the window"
+
+    window.hide_button.click()
+    quit_action = tray_actions["Thoát"]
     QTimer.singleShot(0, quit_action.trigger)
     QTimer.singleShot(1500, lambda: app.exit(13))
     assert app.exec() == 0, "The explicit Quit action did not exit"
@@ -124,4 +154,4 @@ if __name__ == "__main__":
         check_chrome(data / "browser" / "headless-chrome")
         check_executable(Path(sys.argv[1]).resolve(), data / "application")
         check_window_restore(data / "window")
-    print("Windows executable, native close, minimize and restore, single-instance lock and Chrome profile passed")
+    print("Windows executable, native close, tray hide and restore, single-instance lock and Chrome profile passed")

@@ -141,13 +141,14 @@ wheels = [
 
 [[package]]
 name = "streakkeeper"
-version = "0.1.4"
+version = "0.1.5"
 source = { editable = "." }
 dependencies = [
     { name = "playwright" },
     { name = "psutil", marker = "sys_platform == 'win32'" },
     { name = "pyside6-essentials" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "velopack", marker = "sys_platform == 'darwin' or sys_platform == 'win32'" },
 ]
 
 [package.metadata]
@@ -156,6 +157,7 @@ requires-dist = [
     { name = "psutil", marker = "sys_platform == 'win32'", specifier = ">=7,<8" },
     { name = "pyside6-essentials", specifier = ">=6.8,<7" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "velopack", marker = "sys_platform == 'darwin' or sys_platform == 'win32'", specifier = "==1.2.0" },
 ]
 
 [[package]]
@@ -165,4 +167,17 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
+]
+
+[[package]]
+name = "velopack"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/28/be/2fd3634075bf22ca45ebf968d069c80ac3e254a48b46441daa5ddd065fd3/velopack-1.2.0.tar.gz", hash = "sha256:800cb0bd27eed7bf82269e41e4d84c4131b93b21996724443b8f7a7e71238104", size = 118270, upload-time = "2026-06-03T23:40:47.109Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3b/e6/05cca06ceaee9c4231052da8f1779877d58b7b9d6339391b591193e72559/velopack-1.2.0-cp37-abi3-macosx_10_12_x86_64.whl", hash = "sha256:9504094cdcc33ecec9abb92ef5ecd6d1ef5b48d8f3935b23ed0e91ec18a51f89", size = 1490134, upload-time = "2026-06-03T23:40:26.82Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/02/ea9a1b9af4a526b019af2f92a796606021a8ef162aa2f36d0a0462a14b03/velopack-1.2.0-cp37-abi3-macosx_11_0_arm64.whl", hash = "sha256:12654ba825092dc6066b6c29558c6e6b65a8d87824c9c7d4db13f506d9e4e601", size = 1470503, upload-time = "2026-06-03T23:40:28.396Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/e1/731ec5a82f62a38f35a7f61f5657a2fa46260038b45cd2f7b7119f812778/velopack-1.2.0-cp37-abi3-win32.whl", hash = "sha256:af4a7095a63163e482b3df63786d0a81308442c11b8ef26dfa021942ca758959", size = 1080814, upload-time = "2026-06-03T23:40:43.159Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/ef/83679fbc849f3589055218b5759afe03dac9281a171d977c24b9b3e7a5e3/velopack-1.2.0-cp37-abi3-win_amd64.whl", hash = "sha256:5b0238d2b1266b018e0ed2e02697e47fa0d8d83d0a5dac622f301ca2bb6e751e", size = 1354163, upload-time = "2026-06-03T23:40:44.443Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/72/a93992f8243d9539c91ac042a09f092c4fdb47391dec58ccbabd467ff93e/velopack-1.2.0-cp37-abi3-win_arm64.whl", hash = "sha256:86f0c0b8cae2257dd0404df7261f1048c20aa8a03b0e8c2ddb85857ce7fecde5", size = 1280206, upload-time = "2026-06-03T23:40:45.725Z" },
 ]
