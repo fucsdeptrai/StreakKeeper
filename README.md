@@ -49,7 +49,12 @@ Dữ liệu mặc định nằm trong `%LOCALAPPDATA%\StreakKeeper` trên Window
 
 Chạy **Build Windows (Velopack)** và **Build macOS (Velopack)** trong GitHub Actions trên cùng một commit. Hai workflow lấy phiên bản từ `pyproject.toml` và tạo artifact để thử nghiệm. Windows có trình cài đặt `Setup.exe` và ZIP portable. macOS có PKG và ZIP chứa ứng dụng. Các artifact CI hiện chưa có chữ ký phát hành.
 
-Khi phát hành, ký các gói Windows và ký, notarize gói macOS trong bước `vpk pack`. Tải trình cài đặt, hai tệp `releases.win-x64.json` và `releases.osx-arm64.json` cùng các gói `*-full.nupkg` tương ứng lên **cùng một GitHub Release** có tag khớp phiên bản trong `pyproject.toml`. Đưa đủ tệp lên bản nháp trước khi công bố. [Ký gói Velopack](https://docs.velopack.io/packaging/signing)
+Để đóng gói bản phát hành có chữ ký, chạy các lệnh sau trên máy đã thiết lập thông tin ký. Dùng bước PyInstaller trong workflow tương ứng để tạo bản build và cài `vpk` 1.2.0 vào `./.vpk`.
+
+- **macOS** — Đặt `VPK_SIGN_APP_IDENTITY`, `VPK_SIGN_INSTALL_IDENTITY` và `VPK_NOTARY_PROFILE` theo hai chứng chỉ Developer ID và hồ sơ `notarytool` đã cấu hình trong Keychain. Chạy `bash scripts/package-macos.sh --signed`. [Hướng dẫn ký và notarize](https://docs.velopack.io/packaging/signing#signing--notarizing-on-osx)
+- **Windows** — Đặt `VPK_SIGN_TEMPLATE` thành lệnh ký của nhà cung cấp có tham số `{{file}}`, rồi chạy `./scripts/package-windows.ps1 -Signed`. [Cấu hình lệnh ký](https://docs.velopack.io/packaging/signing#custom-signing-commands-and-tools)
+
+Sau khi cả hai gói qua kiểm tra chữ ký, tải bộ cài, ZIP portable, hai tệp `releases.win-x64.json` và `releases.osx-arm64.json` cùng các gói `*-full.nupkg` tương ứng lên **cùng một GitHub Release** có tag khớp phiên bản trong `pyproject.toml`. Đưa đủ tệp lên bản nháp trước khi công bố.
 
 Chạy bộ kiểm thử với Python 3.11 trở lên. Các bài test dùng dữ liệu giả.
 

@@ -32,9 +32,7 @@ jobs:
         run: |
           dotnet tool install vpk --version 1.2.0 --tool-path ./.vpk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = uv run --locked --python 3.11 python -c "from importlib.metadata import version; print(version('streakkeeper'))"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./.vpk/vpk.exe pack --packId StreakKeeper --packVersion $version --packDir dist/StreakKeeper --mainExe StreakKeeper.exe --icon StreakKeeper.ico --runtime win-x64 --channel win-x64 --outputDir dist/releases
+          ./scripts/package-windows.ps1
 
       - name: Smoke test the Velopack portable app and Chrome profile
         run: |
